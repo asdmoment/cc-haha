@@ -30,6 +30,7 @@ import {
   IMAGE_GENERATION_PROVIDER_ID_ENV_KEY,
   IMAGE_GENERATION_PROVIDER_KIND_ENV_KEY,
 } from '../../services/imageGeneration/config.js'
+import { readSystemPromptFileSettings } from '../../shared/systemPromptFileSettings.js'
 import { sessionService } from './sessionService.js'
 import { diagnosticsService } from './diagnosticsService.js'
 import {
@@ -1955,45 +1956,19 @@ export class ConversationService {
    * failing the launch over a stale path is not.
    */
   private getSystemPromptArgs(): string[] {
-    const configDir =
-      process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
-    const settingsPath = path.join(configDir, 'cc-haha', 'settings.json')
-
-    let parsed: Record<string, unknown>
-    try {
-      parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf-8')) as Record<string, unknown>
-    } catch {
-      return []
-    }
-
-    const flagsBySetting = [
-      ['systemPromptFile', '--system-prompt-file'],
-      ['appendSystemPromptFile', '--append-system-prompt-file'],
-    ] as const
+    const configured = readSystemPromptFileSettings((settingKey, resolvedPath) => {
+      console.warn(
+        `[ConversationService] ${settingKey} points at a missing file, ignoring: ${resolvedPath}`,
+      )
+    })
 
     const args: string[] = []
-    for (const [settingKey, flag] of flagsBySetting) {
-      const configured = parsed[settingKey]
-      if (typeof configured !== 'string' || configured.trim().length === 0) {
-        continue
-      }
-
-      const trimmed = configured.trim()
-      const resolved =
-        trimmed === '~' || trimmed.startsWith('~/')
-          ? path.join(os.homedir(), trimmed.slice(1))
-          : path.resolve(trimmed)
-
-      if (!fs.existsSync(resolved)) {
-        console.warn(
-          `[ConversationService] ${settingKey} points at a missing file, ignoring: ${resolved}`,
-        )
-        continue
-      }
-
-      args.push(flag, resolved)
+    if (configured.systemPromptFile) {
+      args.push('--system-prompt-file', configured.systemPromptFile)
     }
-
+    if (configured.appendSystemPromptFile) {
+      args.push('--append-system-prompt-file', configured.appendSystemPromptFile)
+    }
     return args
   }
 

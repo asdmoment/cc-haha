@@ -7,6 +7,7 @@
 //    sequentially via sync spawn inside applySafeConfigEnvironmentVariables()
 //    (~65ms on every macOS startup)
 import { profileCheckpoint, profileReport } from './utils/startupProfiler.js';
+import { readSystemPromptFileSettings } from './shared/systemPromptFileSettings.js';
 
 // eslint-disable-next-line custom-rules/no-top-level-side-effects
 profileCheckpoint('main_tsx_entry');
@@ -1347,6 +1348,23 @@ async function run(): Promise<CommanderCommand> {
     if (fallbackModel && options.model && fallbackModel === options.model) {
       process.stderr.write(chalk.red('Error: Fallback model cannot be the same as the main model. Please specify a different model for --fallback-model.\n'));
       process.exit(1);
+    }
+
+    // House system prompt files configured in Desktop settings. Applied only
+    // where the caller named neither the inline flag nor the file flag, so an
+    // explicit argument always wins. Unlike an explicit path, a configured one
+    // that has gone missing is skipped rather than fatal — see
+    // readSystemPromptFileSettings.
+    const configuredPromptFiles = readSystemPromptFileSettings();
+    if (!options.systemPrompt && !options.systemPromptFile && configuredPromptFiles.systemPromptFile) {
+      options.systemPromptFile = configuredPromptFiles.systemPromptFile;
+    }
+    if (
+      !options.appendSystemPrompt &&
+      !options.appendSystemPromptFile &&
+      configuredPromptFiles.appendSystemPromptFile
+    ) {
+      options.appendSystemPromptFile = configuredPromptFiles.appendSystemPromptFile;
     }
 
     // Handle system prompt options
