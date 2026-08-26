@@ -326,6 +326,7 @@ export class ConversationService {
       ...(shouldResume ? ['--resume', sessionId] : ['--session-id', sessionId]),
       ...worktreeArgs,
       '--replay-user-messages',
+      ...this.getSystemPromptArgs(),
       ...this.getRuntimeArgs(options),
       ...this.getPermissionArgs(options?.permissionMode, dangerousMode),
     ])
@@ -1936,6 +1937,64 @@ export class ConversationService {
     } catch {
       return true
     }
+  }
+
+  /**
+   * Desktop spawns the CLI itself, so a shell wrapper that adds
+   * `--system-prompt-file` to an interactive `claude` never reaches a Desktop
+   * session. Users who keep a house system prompt on disk had no way to apply
+   * it here; these two settings close that gap by naming the same files the
+   * CLI flags take.
+   *
+   * Read from the Desktop settings file rather than `SettingsService` because
+   * `buildSessionCliArgs` is synchronous, matching how `shouldMarkManagedOAuth`
+   * above reads the same file.
+   *
+   * A missing settings file, unreadable JSON, or a path that no longer exists
+   * leaves the session on CLI defaults. Dropping one flag is recoverable;
+   * failing the launch over a stale path is not.
+   */
+  private getSystemPromptArgs(): string[] {
+    const configDir =
+      process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
+    const settingsPath = path.join(configDir, 'cc-haha', 'settings.json')
+
+    let parsed: Record<string, unknown>
+    try {
+      parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf-8')) as Record<string, unknown>
+    } catch {
+      return []
+    }
+
+    const flagsBySetting = [
+      ['systemPromptFile', '--system-prompt-file'],
+      ['appendSystemPromptFile', '--append-system-prompt-file'],
+    ] as const
+
+    const args: string[] = []
+    for (const [settingKey, flag] of flagsBySetting) {
+      const configured = parsed[settingKey]
+      if (typeof configured !== 'string' || configured.trim().length === 0) {
+        continue
+      }
+
+      const trimmed = configured.trim()
+      const resolved =
+        trimmed === '~' || trimmed.startsWith('~/')
+          ? path.join(os.homedir(), trimmed.slice(1))
+          : path.resolve(trimmed)
+
+      if (!fs.existsSync(resolved)) {
+        console.warn(
+          `[ConversationService] ${settingKey} points at a missing file, ignoring: ${resolved}`,
+        )
+        continue
+      }
+
+      args.push(flag, resolved)
+    }
+
+    return args
   }
 
   private resolveCliArgs(baseArgs: string[]): string[] {

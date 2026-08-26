@@ -1328,6 +1328,71 @@ describe('ConversationService', () => {
     expect(args).toContain('max')
   })
 
+  test('buildSessionCliArgs forwards configured system prompt files to the CLI process', async () => {
+    const systemPromptPath = path.join(tmpDir, 'house-system-prompt.md')
+    const appendPromptPath = path.join(tmpDir, 'house-append-prompt.md')
+    await fs.writeFile(systemPromptPath, 'house rules', 'utf-8')
+    await fs.writeFile(appendPromptPath, 'house addendum', 'utf-8')
+    await fs.mkdir(path.join(tmpDir, 'cc-haha'), { recursive: true })
+    await fs.writeFile(
+      path.join(tmpDir, 'cc-haha', 'settings.json'),
+      JSON.stringify({
+        systemPromptFile: systemPromptPath,
+        appendSystemPromptFile: appendPromptPath,
+      }),
+      'utf-8',
+    )
+
+    const service = new ConversationService() as any
+    const args = service.buildSessionCliArgs(
+      '123e4567-e89b-12d3-a456-426614174000',
+      'ws://127.0.0.1:3456/sdk/test-session?token=test-token',
+      false,
+    ) as string[]
+
+    expect(args).toContain('--system-prompt-file')
+    expect(args).toContain(systemPromptPath)
+    expect(args).toContain('--append-system-prompt-file')
+    expect(args).toContain(appendPromptPath)
+  })
+
+  test('buildSessionCliArgs drops a system prompt file that no longer exists', async () => {
+    const appendPromptPath = path.join(tmpDir, 'house-append-prompt.md')
+    await fs.writeFile(appendPromptPath, 'house addendum', 'utf-8')
+    await fs.mkdir(path.join(tmpDir, 'cc-haha'), { recursive: true })
+    await fs.writeFile(
+      path.join(tmpDir, 'cc-haha', 'settings.json'),
+      JSON.stringify({
+        systemPromptFile: path.join(tmpDir, 'deleted-yesterday.md'),
+        appendSystemPromptFile: appendPromptPath,
+      }),
+      'utf-8',
+    )
+
+    const service = new ConversationService() as any
+    const args = service.buildSessionCliArgs(
+      '123e4567-e89b-12d3-a456-426614174000',
+      'ws://127.0.0.1:3456/sdk/test-session?token=test-token',
+      false,
+    ) as string[]
+
+    expect(args).not.toContain('--system-prompt-file')
+    expect(args).toContain('--append-system-prompt-file')
+    expect(args).toContain(appendPromptPath)
+  })
+
+  test('buildSessionCliArgs leaves the CLI on defaults when no system prompt files are configured', () => {
+    const service = new ConversationService() as any
+    const args = service.buildSessionCliArgs(
+      '123e4567-e89b-12d3-a456-426614174000',
+      'ws://127.0.0.1:3456/sdk/test-session?token=test-token',
+      false,
+    ) as string[]
+
+    expect(args).not.toContain('--system-prompt-file')
+    expect(args).not.toContain('--append-system-prompt-file')
+  })
+
   test('buildSessionCliArgs starts pending desktop worktrees through the native CLI flag', () => {
     const service = new ConversationService() as any
     const args = service.buildSessionCliArgs(
